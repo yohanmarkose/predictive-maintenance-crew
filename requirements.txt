@@ -1,0 +1,9 @@
+crewai
+crewai-tools
+pandas
+numpy
+matplotlib
+scikit-learn
+python-dotenv
+openai
+anthropic
