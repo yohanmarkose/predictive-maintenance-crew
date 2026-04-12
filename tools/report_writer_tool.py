@@ -32,21 +32,40 @@ RISK_EMOJI = {
 
 class ReportWriterInput(BaseModel):
     unit_id: int = Field(..., description="Engine unit ID to generate the maintenance report for")
+    stats_json: str = Field(
+        default="",
+        description=(
+            "The exact JSON string returned by StatsAnalysisTool. "
+            "Must contain: stats_summary, anomaly_cycles, degradation_slopes, top5_degraded_sensors. "
+            "Pass it verbatim — do not summarise or paraphrase it."
+        ),
+    )
+    chart_paths: str = Field(
+        default="",
+        description=(
+            "The exact JSON list string returned by VisualizationTool containing "
+            "the absolute paths to the two saved PNG chart files. "
+            "Pass it verbatim."
+        ),
+    )
 
 
 class ReportWriterTool(BaseTool):
     name: str = "ReportWriterTool"
     description: str = (
         "Generates a full maintenance report for a given engine unit_id. "
-        "Loads the cleaned sensor CSV, computes RUL estimate and risk tier, "
-        "then saves the report in both plain-text (.txt) and formatted Markdown (.md) "
-        "to /outputs/. Input: unit_id (int). "
+        "Accepts the JSON output from StatsAnalysisTool (stats_json) and the JSON chart-path "
+        "list from VisualizationTool (chart_paths) to build a report from the actual analysis "
+        "results — no recomputation needed. "
+        "Saves the report as both a plain-text (.txt) and Markdown (.md) file to /outputs/. "
+        "The Markdown report embeds the visualisation charts as inline images. "
+        "Input: unit_id (int), stats_json (str), chart_paths (str). "
         "Output: JSON with paths to both saved report files."
     )
     args_schema: type[BaseModel] = ReportWriterInput
 
-    def _run(self, unit_id: int) -> str:
-        # --- Load cleaned CSV ---
+    def _run(self, unit_id: int, stats_json: str = "", chart_paths: str = "") -> str:
+        # --- Load cleaned CSV (still needed for total cycles and ground-truth RUL) ---
         csv_path = os.path.join(OUTPUTS_DIR, f"cleaned_{unit_id}.csv")
         if not os.path.exists(csv_path):
             return json.dumps({"error": f"Cleaned CSV not found at {csv_path}. Run DataCleaningTool first."})
@@ -56,17 +75,81 @@ class ReportWriterTool(BaseTool):
         if not sensor_cols:
             return json.dumps({"error": "No sensor columns found in cleaned CSV."})
 
-        # --- Degradation slopes ---
-        cycles = df["cycle"].values
-        slopes = {}
-        for col in sensor_cols:
-            coeffs = np.polyfit(cycles, df[col].values, 1)
-            slopes[col] = float(coeffs[0])
+        # --- Parse stats from StatsAnalysisTool JSON if provided ---
+        parsed_stats = None
+        if stats_json and stats_json.strip():
+            try:
+                parsed_stats = json.loads(stats_json)
+            except (json.JSONDecodeError, ValueError):
+                parsed_stats = None
 
-        top5 = sorted(slopes.items(), key=lambda x: abs(x[1]), reverse=True)[:5]
-        top5_slopes = {s: abs(v) for s, v in top5}
+        # --- Parse chart paths from VisualizationTool JSON if provided ---
+        chart_list = []
+        if chart_paths and chart_paths.strip():
+            try:
+                chart_list = json.loads(chart_paths)
+                if not isinstance(chart_list, list):
+                    chart_list = []
+            except (json.JSONDecodeError, ValueError):
+                chart_list = []
 
-        slope_values = np.array(list(top5_slopes.values()), dtype=float)
+        # Fall back to default chart paths if not provided or unparseable
+        if not chart_list:
+            for name in [f"sensor_trends_{unit_id}.png", f"rul_curve_{unit_id}.png"]:
+                p = os.path.join(OUTPUTS_DIR, name)
+                if os.path.exists(p):
+                    chart_list.append(p)
+
+        # --- Build analysis results: use provided stats or fall back to CSV computation ---
+        if parsed_stats:
+            # Use the stats produced by StatsAnalysisTool directly
+            top5_degraded_signed = parsed_stats.get("top5_degraded_sensors", {})
+            anomaly_cycles       = parsed_stats.get("anomaly_cycles", [])
+            slopes               = parsed_stats.get("degradation_slopes", {})
+            stats_summary        = parsed_stats.get("stats_summary", {})
+
+            # Rebuild per-sensor stat rows for the report table
+            sensor_stats = {}
+            for sensor in list(top5_degraded_signed.keys())[:5]:
+                s = stats_summary.get(sensor, {})
+                sensor_stats[sensor] = {
+                    "mean":  s.get("mean",  round(float(df[sensor].mean()), 4) if sensor in df else 0),
+                    "std":   s.get("std",   round(float(df[sensor].std()),  4) if sensor in df else 0),
+                    "min":   s.get("min",   round(float(df[sensor].min()),  4) if sensor in df else 0),
+                    "max":   s.get("max",   round(float(df[sensor].max()),  4) if sensor in df else 0),
+                    "slope": slopes.get(sensor, top5_degraded_signed[sensor]),
+                }
+
+            # Degradation score from absolute top-5 slopes
+            top5_abs = {s: abs(v) for s, v in top5_degraded_signed.items()}
+        else:
+            # Fallback: compute everything from the CSV
+            cycles = df["cycle"].values
+            slopes = {}
+            for col in sensor_cols:
+                coeffs = np.polyfit(cycles, df[col].values, 1)
+                slopes[col] = float(coeffs[0])
+
+            top5 = sorted(slopes.items(), key=lambda x: abs(x[1]), reverse=True)[:5]
+            top5_abs = {s: abs(v) for s, v in top5}
+
+            sensor_stats = {}
+            for sensor in top5_abs:
+                sensor_stats[sensor] = {
+                    "mean":  round(float(df[sensor].mean()), 4),
+                    "std":   round(float(df[sensor].std()),  4),
+                    "min":   round(float(df[sensor].min()),  4),
+                    "max":   round(float(df[sensor].max()),  4),
+                    "slope": round(slopes[sensor], 8),
+                }
+
+            z_scores = df[sensor_cols].apply(
+                lambda col: (col - col.mean()) / col.std() if col.std() > 0 else col * 0
+            )
+            anomaly_cycles = df.loc[(z_scores.abs() > 3).any(axis=1), "cycle"].tolist()
+
+        # Degradation score (always derived from top5_abs)
+        slope_values = np.array(list(top5_abs.values()), dtype=float)
         s_min, s_max = slope_values.min(), slope_values.max()
         normalized = (slope_values - s_min) / (s_max - s_min) if s_max > s_min else np.zeros_like(slope_values)
         degradation_score = float(np.mean(normalized))
@@ -79,23 +162,6 @@ class ReportWriterTool(BaseTool):
             if degradation_score < threshold:
                 risk_tier, estimated_rul_range, recommendation = tier, rul_range, rec
                 break
-
-        # --- Anomaly detection (z-score > 3) ---
-        z_scores = df[sensor_cols].apply(
-            lambda col: (col - col.mean()) / col.std() if col.std() > 0 else col * 0
-        )
-        anomaly_cycles = df.loc[(z_scores.abs() > 3).any(axis=1), "cycle"].tolist()
-
-        # --- Descriptive stats for top 5 sensors ---
-        sensor_stats = {}
-        for col in list(top5_slopes.keys()):
-            sensor_stats[col] = {
-                "mean": round(float(df[col].mean()), 4),
-                "std":  round(float(df[col].std()),  4),
-                "min":  round(float(df[col].min()),  4),
-                "max":  round(float(df[col].max()),  4),
-                "slope": round(slopes[col], 8),
-            }
 
         # --- Ground-truth RUL note ---
         ground_truth_rul = None
@@ -117,6 +183,7 @@ class ReportWriterTool(BaseTool):
         now = datetime.now().strftime("%Y-%m-%d %H:%M")
         total_cycles = int(df["cycle"].max())
         emoji = RISK_EMOJI.get(risk_tier, "⚪")
+        source_note = "StatsAnalysisTool output" if parsed_stats else "CSV recomputation (stats_json not provided)"
 
         # ── Markdown report ──────────────────────────────────────────────────
         md_lines = [
@@ -129,6 +196,7 @@ class ReportWriterTool(BaseTool):
             f"| **Report Generated** | {now} |",
             f"| **Total Cycles Observed** | {total_cycles} |",
             f"| **{ground_truth_note.split(':')[0]}** | {ground_truth_note.split(':', 1)[-1].strip()} |",
+            f"| **Analysis Source** | {source_note} |",
             f"",
             f"---",
             f"",
@@ -163,7 +231,7 @@ class ReportWriterTool(BaseTool):
             + (f"{len(anomaly_cycles)} cycles — {anomaly_cycles[:10]}{'...' if len(anomaly_cycles) > 10 else ''}"
                if anomaly_cycles else "None"),
             f"- **Sensors monitored**: {len(sensor_cols)} (after dropping low-variance sensors)",
-            f"- **Top degraded sensor**: `{list(top5_slopes.keys())[0]}`",
+            f"- **Top degraded sensor**: `{list(sensor_stats.keys())[0]}`",
             f"",
             f"---",
             f"",
@@ -173,13 +241,33 @@ class ReportWriterTool(BaseTool):
             f"",
             f"---",
             f"",
-            f"## Charts",
+            f"## Visualisations",
             f"",
-            f"| Chart | File |",
-            f"|-------|------|",
-            f"| Sensor Trends (top 5) | `outputs/sensor_trends_{unit_id}.png` |",
-            f"| RUL Curve | `outputs/rul_curve_{unit_id}.png` |",
-            f"",
+        ]
+
+        # Embed charts as inline images using filenames relative to /outputs/
+        if chart_list:
+            for path in chart_list:
+                filename = os.path.basename(path)
+                if "sensor_trends" in filename:
+                    md_lines += [
+                        f"### Sensor Trends (Top 5 Degraded)",
+                        f"",
+                        f"![Top 5 Degraded Sensor Trends — Unit {unit_id}]({filename})",
+                        f"",
+                    ]
+                elif "rul_curve" in filename:
+                    md_lines += [
+                        f"### Remaining Useful Life Curve",
+                        f"",
+                        f"![Remaining Useful Life (RUL) vs Cycle — Unit {unit_id}]({filename})",
+                        f"",
+                    ]
+        else:
+            md_lines.append("*No chart files found. Run VisualizationTool first.*")
+            md_lines.append("")
+
+        md_lines += [
             f"---",
             f"",
             f"*Generated by FailureGuard Crew · Heuristic model only — not ML-trained · FD001 dataset only*",
@@ -197,6 +285,7 @@ class ReportWriterTool(BaseTool):
             f"  Generated     : {now}",
             f"  Total Cycles  : {total_cycles}",
             f"  {ground_truth_note}",
+            f"  Analysis from : {source_note}",
             sep,
             f"",
             f"  RISK ASSESSMENT",
@@ -214,9 +303,7 @@ class ReportWriterTool(BaseTool):
                 f"std={stats['std']:.4f}  slope={stats['slope']:+.2e}"
             )
 
-        anomaly_str = (
-            f"{len(anomaly_cycles)} cycles" if anomaly_cycles else "None"
-        )
+        anomaly_str = f"{len(anomaly_cycles)} cycles" if anomaly_cycles else "None"
         txt_lines += [
             f"",
             f"  STATISTICAL FINDINGS",
@@ -227,6 +314,17 @@ class ReportWriterTool(BaseTool):
             f"  RECOMMENDED ACTION",
             f"  {'─' * 40}",
             f"  {recommendation}",
+            f"",
+            f"  CHARTS",
+            f"  {'─' * 40}",
+        ]
+        if chart_list:
+            for path in chart_list:
+                txt_lines.append(f"  {path}")
+        else:
+            txt_lines.append("  No chart files found.")
+
+        txt_lines += [
             f"",
             sep,
             f"  Heuristic model only. Not ML-trained. FD001 dataset only.",

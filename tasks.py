@@ -33,14 +33,22 @@ def build_tasks(unit_id: int, agents: dict) -> list:
 
     task3_report = Task(
         description=(
-            f"Call ReportWriterTool with unit_id={unit_id}. "
-            "The tool loads the cleaned CSV, computes the RUL estimate and risk tier internally, "
-            "and saves the report as both a plain-text file and a formatted Markdown file. "
-            "Return the JSON output from the tool which contains the paths to both saved files."
+            f"Generate the maintenance report for engine unit {unit_id} using the results "
+            "from the previous analysis tasks. "
+            "From the Task 2 output, extract TWO things: "
+            "(1) the full JSON string returned by StatsAnalysisTool — it starts with '{\"unit_id\"' "
+            "and contains stats_summary, anomaly_cycles, degradation_slopes, and top5_degraded_sensors; "
+            "(2) the JSON list string returned by VisualizationTool — it is a JSON array of file paths "
+            "starting with '['. "
+            f"Then call ReportWriterTool with: unit_id={unit_id}, "
+            "stats_json=<the exact StatsAnalysisTool JSON string>, "
+            "chart_paths=<the exact VisualizationTool JSON list string>. "
+            "Pass those strings verbatim — do not paraphrase or summarize them. "
+            "The tool will embed the charts as images in the Markdown report."
         ),
         expected_output=(
             f"JSON with paths to both saved report files: "
-            f"/outputs/report_{unit_id}.txt and /outputs/report_{unit_id}.md"
+            f"outputs/report_{unit_id}.txt and outputs/report_{unit_id}.md"
         ),
         agent=agents["maintenance_report_agent"],
         context=[task1_clean, task2_analyze],

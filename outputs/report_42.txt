@@ -1,35 +1,41 @@
 =================================================================
   FAILUREGUARD MAINTENANCE REPORT
 =================================================================
-  Engine Unit   : 3
+  Engine Unit   : 42
   Dataset       : NASA CMAPSS FD001
-  Generated     : 2026-04-09 15:52
-  Total Cycles  : 179
-  Ground-truth RUL (test set): 69 cycles
+  Generated     : 2026-04-11 21:33
+  Total Cycles  : 196
+  Ground-truth RUL (test set): 10 cycles
+  Analysis from : StatsAnalysisTool output
 =================================================================
 
   RISK ASSESSMENT
   ────────────────────────────────────────
   Risk Tier         : HIGH RISK
-  Degradation Score : 0.5274 / 1.0000
+  Degradation Score : 0.5808 / 1.0000
   Est. RUL Range    : 10-50 cycles
 
   TOP 5 DEGRADED SENSORS
   ────────────────────────────────────────
-  1. sensor14      mean=0.2333  std=0.2357  slope=+3.81e-03
-  2. sensor9       mean=0.2272  std=0.2340  slope=+3.80e-03
-  3. sensor15      mean=0.3690  std=0.2178  slope=+3.17e-03
-  4. sensor3       mean=0.3926  std=0.2181  slope=+2.94e-03
-  5. sensor4       mean=0.3241  std=0.1770  slope=+2.70e-03
+  1. sensor11      mean=0.4382  std=0.2195  slope=+3.28e-03
+  2. sensor4       mean=0.3917  std=0.2278  slope=+3.24e-03
+  3. sensor13      mean=0.3761  std=0.2147  slope=+3.16e-03
+  4. sensor12      mean=0.6402  std=0.2123  slope=-3.14e-03
+  5. sensor7       mean=0.6083  std=0.2084  slope=-3.00e-03
 
   STATISTICAL FINDINGS
   ────────────────────────────────────────
-  Anomalous cycles (z-score > 3) : 8 cycles
+  Anomalous cycles (z-score > 3) : 4 cycles
   Sensors monitored              : 14
 
   RECOMMENDED ACTION
   ────────────────────────────────────────
   Prioritize maintenance. Reduce operational load. Inspect within 72 hours.
+
+  CHARTS
+  ────────────────────────────────────────
+  C:\Users\yohan\OneDrive\Documents\Yohan\MASTERS\Classes\Prompt_Agentic_AI\Assignments\A-7\failureguard\outputs\sensor_trends_42.png
+  C:\Users\yohan\OneDrive\Documents\Yohan\MASTERS\Classes\Prompt_Agentic_AI\Assignments\A-7\failureguard\outputs\rul_curve_42.png
 
 =================================================================
   Heuristic model only. Not ML-trained. FD001 dataset only.
