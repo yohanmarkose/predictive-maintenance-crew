@@ -1,0 +1,42 @@
+=================================================================
+  FAILUREGUARD MAINTENANCE REPORT
+=================================================================
+  Engine Unit   : 5
+  Dataset       : NASA CMAPSS FD001
+  Generated     : 2026-04-11 21:58
+  Total Cycles  : 269
+  Ground-truth RUL (test set): 91 cycles
+  Analysis from : StatsAnalysisTool output
+=================================================================
+
+  RISK ASSESSMENT
+  ────────────────────────────────────────
+  Risk Tier         : MODERATE RISK
+  Degradation Score : 0.3425 / 1.0000
+  Est. RUL Range    : 50-100 cycles
+
+  TOP 5 DEGRADED SENSORS
+  ────────────────────────────────────────
+  1. sensor14      mean=0.2810  std=0.2220  slope=+2.42e-03
+  2. sensor11      mean=0.3325  std=0.2198  slope=+2.38e-03
+  3. sensor9       mean=0.2736  std=0.2127  slope=+2.32e-03
+  4. sensor4       mean=0.3456  std=0.2155  slope=+2.32e-03
+  5. sensor12      mean=0.6618  std=0.2171  slope=-2.31e-03
+
+  STATISTICAL FINDINGS
+  ────────────────────────────────────────
+  Anomalous cycles (z-score > 3) : 10 cycles
+  Sensors monitored              : 14
+
+  RECOMMENDED ACTION
+  ────────────────────────────────────────
+  Increase monitoring frequency. Plan maintenance within 2 weeks.
+
+  CHARTS
+  ────────────────────────────────────────
+  C:\Users\yohan\OneDrive\Documents\Yohan\MASTERS\Classes\Prompt_Agentic_AI\Assignments\A-7\failureguard\outputs\sensor_trends_5.png
+  C:\Users\yohan\OneDrive\Documents\Yohan\MASTERS\Classes\Prompt_Agentic_AI\Assignments\A-7\failureguard\outputs\rul_curve_5.png
+
+=================================================================
+  Heuristic model only. Not ML-trained. FD001 dataset only.
+=================================================================
